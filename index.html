@@ -31,8 +31,8 @@ img{max-width:100%}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body>
-<div id="root"><div style="display:grid;place-items:center;min-height:100vh;font:700 20px var(--ml);color:var(--g1)">ലോഡ് ചെയ്യുന്നു…</div></div>
+<body class="vapp">
+<div id="root"></div>
 
 <!-- ================= PUBLIC STYLES ================= -->
 <style>
@@ -327,6 +327,7 @@ button.vlogo small{display:block;font:800 9px var(--ml);color:#7c3aed;margin-top
 #vnav button.on .ni{background:radial-gradient(circle at 32% 28%,#fff,#fde68a 60%,#f59e0b);box-shadow:0 3px 0 #b45309}
 .confetti{position:fixed;top:-10px;width:10px;height:14px;z-index:999;pointer-events:none;animation:vfall linear forwards}
 @keyframes vfall{to{transform:translateY(105vh) rotate(720deg);opacity:.9}}
+body.noanim .cb{animation:none}body.noanim .qb{animation:qfl 4s ease-in-out infinite}body.noanim .vsel{animation:none}
 /* dialogs in app colours */
 body.vapp .dlg{border-radius:26px;border:3px solid #fff;box-shadow:0 10px 0 #c4b5fd,0 40px 90px -20px #000a}
 body.vapp .dlg .dh{background:linear-gradient(135deg,#faf5ff,#fdf2f8);border-radius:23px 23px 0 0}
@@ -581,9 +582,19 @@ function lib(k){if(loaded[k])return loaded[k];loaded[k]=new Promise(function(ok,
 /* ============================================================
    PUBLIC DASHBOARD
    ============================================================ */
+var PK='muaup_pub_v1';
+function defData(){return {settings:{school:'M.U.A.U.P. SCHOOL',place:'PANAKKAD',schoolMl:'എം.യു.എ.യു.പി. സ്കൂൾ പാണക്കാട്',hm:'',year:'2026-27',term:'2'},
+  classes:['5A','5B','5C','5D','6A','6B','6C','6D','7A','7B','7C','7D'].map(function(c){return {cls:c,teacher:''};}),published:{},notices:[],gallery:[]};}
+function restoreCls(){try{var c=localStorage.getItem('muaup_cls');if(c&&D.classes.some(function(x){return x.cls===c;}))CUR=c;}catch(e){}}
 function start(){
-  rpc('public').then(function(d){D=d;try{var c=localStorage.getItem('muaup_cls');if(c&&D.classes.some(function(x){return x.cls===c;}))CUR=c;}catch(e){}drawHome();})
-  .catch(function(e){$('root').innerHTML='<div style="display:grid;place-items:center;min-height:100vh;padding:20px;text-align:center;font:600 18px var(--ml);color:#b3261e">'+esc(e.message)+'<br><br><button class="btn green" onclick="location.reload()">വീണ്ടും ശ്രമിക്കുക</button></div>';});
+  var cached=null;if(!DEMO){try{cached=JSON.parse(localStorage.getItem(PK));}catch(e){}}
+  D=cached||defData();restoreCls();drawHome();
+  var before=JSON.stringify(D);
+  rpc('public').then(function(d){
+    if(!DEMO){try{localStorage.setItem(PK,JSON.stringify(d));}catch(e){}}
+    if(JSON.stringify(d)===before)return;
+    D=d;restoreCls();var y=window.scrollY;document.body.classList.add('noanim');drawHome();window.scrollTo(0,y);
+  }).catch(function(e){if(!cached)toast(e.message,1);});
 }
 function S(){return D.settings||{};}
 function totalStudents(){return 0;}
@@ -745,20 +756,24 @@ function showCard(cd,st){
   $('dJPG').onclick=function(){exportCard('jpg',nm,this);};
   $('dPDF').onclick=function(){exportCard('pdf',nm,this);};
 }
-function renderCanvas(){
-  var cap=$('cap');cap.innerHTML=cardHTML(LAST.cd,LAST.st,LAST.photo);
+function renderCardCanvas(cd,st,photo,scale){
+  var cap=$('cap');cap.innerHTML=cardHTML(cd,st,photo);
   return Promise.all([lib('h2c'),document.fonts?document.fonts.ready:0]).then(function(){
     var imgs=[].slice.call(cap.querySelectorAll('img'));
     return Promise.all(imgs.map(function(i){return i.complete?0:new Promise(function(r){i.onload=i.onerror=r;});}));
-  }).then(function(){return html2canvas(cap.firstChild,{scale:2.5,backgroundColor:'#ffffff',useCORS:true,logging:false,windowWidth:1200});});
+  }).then(function(){return html2canvas(cap.firstChild,{scale:scale,backgroundColor:'#ffffff',useCORS:true,logging:false,windowWidth:1200});});
 }
+function renderCanvas(){return renderCardCanvas(LAST.cd,LAST.st,LAST.photo,2.5);}
+/* PDF page = the card's own size (1 CSS px = 0.75 pt) */
+function cardPage(doc,cv,scale,q){var w=cv.width/scale*0.75,h=cv.height/scale*0.75;
+  if(!doc){doc=new window.jspdf.jsPDF({orientation:h>=w?'p':'l',unit:'pt',format:[w,h],compress:true});}else doc.addPage([w,h],h>=w?'p':'l');
+  doc.addImage(cv.toDataURL('image/jpeg',q),'JPEG',0,0,w,h,undefined,'FAST');return doc;}
 function saveBlob(blob,name){var u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();URL.revokeObjectURL(u);},1500);}
 function exportCard(kind,nm,btn){
   var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span>തയ്യാറാക്കുന്നു…';
   var p=renderCanvas().then(function(cv){
     if(kind==='jpg')return new Promise(function(ok){cv.toBlob(function(b){saveBlob(b,nm+'_Progress_Card.jpg');ok();},'image/jpeg',.95);});
-    return lib('pdf').then(function(){var J=window.jspdf.jsPDF,doc=new J({orientation:'p',unit:'mm',format:'a4'});var W=210,H=297,r=cv.height/cv.width,w=W,h=W*r;if(h>H){h=H;w=H/r;}
-      doc.addImage(cv.toDataURL('image/jpeg',.95),'JPEG',(W-w)/2,(H-h)/2,w,h);doc.save(nm+'_Progress_Card.pdf');});
+    return lib('pdf').then(function(){var doc=cardPage(null,cv,2.5,.95);doc.save(nm+'_Progress_Card.pdf');});
   });
   p.then(function(){toast('ഡൗൺലോഡ് ചെയ്തു ✓');},function(e){toast(e.message||'ഡൗൺലോഡ് പരാജയപ്പെട്ടു',1);}).then(function(){btn.disabled=false;btn.innerHTML=old;$('cap').innerHTML='';});
 }
@@ -828,7 +843,7 @@ function openAdmin(fresh){
   if(fresh&&AD)return go();
   rpc('me').then(function(d){AD=d;ME=d.me;go();}).catch(function(){TOKEN='';askLogin();});
 }
-function NAV(){var n=[['home',IC.home,'ഡാഷ്ബോർഡ്'],['marks',IC.list,'മാർക്ക് ലിസ്റ്റ്'],['gallery',IC.img,'ഫോട്ടോ ഗാലറി'],['notices',IC.bel2,'അറിയിപ്പുകൾ']];if(ME.role==='admin')n.push(['teachers',IC.users,'ക്ലാസുകൾ & അധ്യാപകർ'],['settings',IC.gear,'സ്കൂൾ ക്രമീകരണം']);return n;}
+function NAV(){var n=[['home',IC.home,'ഡാഷ്ബോർഡ്'],['marks',IC.list,'മാർക്ക് ലിസ്റ്റ്'],['gallery',IC.img,'ഫോട്ടോ ഗാലറി'],['notices',IC.bel2,'അറിയിപ്പുകൾ']];if(ME.role==='admin')n.push(['cards',IC.dl,'പ്രോഗ്രസ് കാർഡ് PDF'],['teachers',IC.users,'ക്ലാസുകൾ & അധ്യാപകർ'],['settings',IC.gear,'സ്കൂൾ ക്രമീകരണം']);return n;}
 function shell(){
   closeDlg();var a=$('adm');if(a)a.remove();
   if(ME.role==='teacher')ACLS=ME.cls;else if(!ACLS)ACLS=CUR||(AD.classes[0]||{}).cls;
@@ -986,6 +1001,46 @@ function parsePDF(buf){
     res.subjects=res.subjects||[];
     return res;
   });
+}
+
+/* ---------- class-wise progress card PDF (admin) ---------- */
+function classRolls(cd){var seen={},out=[];['1','2','3'].forEach(function(t){var T=cd.terms[t];if(!T)return;(T.students||[]).forEach(function(s){var r=String(s.roll||s.sl||'').trim().replace(/^0+/,'');if(r&&!seen[r]){seen[r]=1;out.push(r);}});});
+  return out.sort(function(a,b){var x=parseFloat(a),y=parseFloat(b);return (isNaN(x)||isNaN(y))?a.localeCompare(b):x-y;});}
+var BUSY=false;
+PG.cards=function(h){
+  clsPicker(function(){page('cards');});
+  if(ACLS==='ALL'||!ACLS){ACLS=(AD.classes[0]||{}).cls;if($('aCls'))$('aCls').value=ACLS;}
+  var cls=ACLS;
+  h.innerHTML='<div class="card" id="cpB">ലോഡ് ചെയ്യുന്നു…</div>';
+  rpc('loadClass',{cls:cls}).then(function(cd){
+    var B=$('cpB');if(!B)return;
+    var rolls=classRolls(cd),ts=['1','2','3'].filter(function(t){return cd.terms[t];});
+    if(!rolls.length){B.innerHTML='<h3>'+esc(clsLabel(cls))+' ക്ലാസ്</h3><div class="emp">ഈ ക്ലാസിന്റെ മാർക്ക് ലിസ്റ്റ് ഇതുവരെ അപ്‌ലോഡ് ചെയ്തിട്ടില്ല.</div>';return;}
+    B.innerHTML='<h3>'+esc(clsLabel(cls))+' ക്ലാസ് — എല്ലാ പ്രോഗ്രസ് കാർഡുകളും ഒറ്റ PDF ആയി</h3>'
+     +'<div class="kpis" style="margin-bottom:14px"><div><b>'+rolls.length+'</b><span>കുട്ടികൾ / പേജുകൾ</span></div><div><b>'+ts.length+'</b><span>ടേം ഫലങ്ങൾ ('+ts.map(function(t){return TERMS[t];}).join(', ')+')</span></div><div><b style="font-size:18px">'+esc(cd.teacher||'—')+'</b><span>ക്ലാസ് അധ്യാപകൻ</span></div></div>'
+     +'<div class="note ok">കുട്ടികൾ ഡൗൺലോഡ് ചെയ്യുന്ന അതേ ഡിസൈനിലും അതേ വലുപ്പത്തിലുമാണ് ഓരോ പേജും (A4 അല്ല, കാർഡിന്റെ സ്വന്തം വലുപ്പം). റോൾ നമ്പർ ക്രമത്തിൽ ഓരോ കുട്ടിക്കും ഒരു പേജ്.</div>'
+     +'<div class="note">കുട്ടികൾ കാർഡ് എടുക്കുമ്പോൾ ചേർക്കുന്ന ഫോട്ടോ സെർവറിൽ സൂക്ഷിക്കാത്തതിനാൽ ഈ PDF-ലെ കാർഡുകളിൽ ഫോട്ടോ ഉണ്ടാകില്ല.</div>'
+     +'<div id="cpP" style="display:none;margin:6px 0 16px"><div style="display:flex;justify-content:space-between;gap:10px;font:600 14.5px var(--ml);color:var(--soft);margin-bottom:6px"><span id="cpT">തയ്യാറാക്കുന്നു…</span><b id="cpN"></b></div><div class="bar" style="height:14px"><i id="cpI" style="width:0%;background:linear-gradient(90deg,#8b5cf6,#ec4899);transition:width .3s"></i></div></div>'
+     +'<button class="btn green" id="cpGo">'+IC.dl+esc(clsLabel(cls))+' — PDF ഡൗൺലോഡ് ('+rolls.length+' കാർഡുകൾ)</button>';
+    $('cpGo').onclick=function(){classPDF(cd,rolls,this);};
+  }).catch(function(e){var B=$('cpB');if(B)B.innerHTML='<div class="err">'+esc(e.message)+'</div>';});
+};
+function classPDF(cd,rolls,btn){
+  if(BUSY)return;BUSY=true;var old=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span>തയ്യാറാക്കുന്നു…';
+  $('cpP').style.display='block';
+  var doc=null,i=0,SC=2;
+  function step(){
+    if(i>=rolls.length)return Promise.resolve();
+    var st=findStudent(cd,rolls[i]);
+    if($('cpT')){$('cpT').textContent=st?st.name:'';$('cpN').textContent=(i+1)+' / '+rolls.length;}
+    if(!st){i++;return step();}
+    return renderCardCanvas(cd,st,null,SC).then(function(cv){doc=cardPage(doc,cv,SC,.85);cv.width=cv.height=0;i++;if($('cpI'))$('cpI').style.width=(i/rolls.length*100)+'%';
+      return new Promise(function(r){setTimeout(r,30);});}).then(step);
+  }
+  Promise.all([lib('h2c'),lib('pdf')]).then(step).then(function(){
+    saveBlob(doc.output('blob'),'Class_'+cd.cls+'_Progress_Cards.pdf');
+    toast(rolls.length+' കാർഡുകളുള്ള PDF ഡൗൺലോഡ് ചെയ്തു ✓');if($('cpT'))$('cpT').textContent='പൂർത്തിയായി ✓';
+  }).catch(function(e){toast(e.message||'PDF തയ്യാറാക്കാനായില്ല',1);}).then(function(){BUSY=false;btn.disabled=false;btn.innerHTML=old;$('cap').innerHTML='';});
 }
 
 /* ---------- gallery admin ---------- */
